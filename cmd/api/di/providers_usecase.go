@@ -11,6 +11,7 @@ import (
 	friendshipDomain "gochat/internal/friendship/domain"
 	notificationGateway "gochat/internal/notification/adapter/gateway"
 	notificationApp "gochat/internal/notification/application"
+	notificationDecider "gochat/internal/notification/infrastructure/decider"
 	profileApp "gochat/internal/profile/application"
 	profileDomain "gochat/internal/profile/domain"
 	roomshipApp "gochat/internal/roomship/application"
@@ -19,7 +20,7 @@ import (
 	RoomshipPersistence "gochat/internal/roomship/infrastructure/persistence/repository"
 	"gochat/internal/shared/event"
 	"gochat/internal/shared/kernel"
-
+	
 	"github.com/google/wire"
 )
 
@@ -66,7 +67,8 @@ var UseCaseKafkaSet = wire.NewSet(
 	provideChatFriendshipCreatedUseCase,
 	provideFriendshipUserCreatedUseCase,
 	provideFriendshipFriendRequestAgreedUseCase,
-	provideNotificationCreatedUseCase,
+	provideNotificationPassThroughDecider,
+	provideNotificationIntentCreatedUseCase,
 )
 
 // -------------------- UseCases (System side) --------------------
@@ -458,10 +460,16 @@ func provideFriendshipFriendRequestAgreedUseCase(
 	)
 }
 
-func provideNotificationCreatedUseCase(
+func provideNotificationIntentCreatedUseCase(
+	decider *notificationDecider.PassThroughDecider,
 	delivery *notificationGateway.DeliverService,
-) (notificationApp.NotificationCreatedUseCase, error) {
-	return notificationApp.NewNotificationCreatedUseCase(
+) (notificationApp.NotificationIntentCreatedUseCase, error) {
+	return notificationApp.NewNotificationIntentCreatedUseCase(
+		decider,
 		delivery,
 	)
+}
+
+func provideNotificationPassThroughDecider() *notificationDecider.PassThroughDecider {
+	return notificationDecider.NewPassThroughDecider()
 }
