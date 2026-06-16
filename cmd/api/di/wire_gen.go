@@ -241,9 +241,10 @@ func Initialize(appConfig *config.App) (*Dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	passThroughDecider := provideNotificationPassThroughDecider()
+	gatewaySessionChecker := provideNotificationGatewaySessionChecker(manager)
+	onlineAwareDecider := provideNotificationOnlineAwareDecider(gatewaySessionChecker)
 	deliverService := provideNotificationGatewayDelivery(gatewayService)
-	notificationIntentCreatedUseCase, err := provideNotificationIntentCreatedUseCase(passThroughDecider, deliverService)
+	notificationIntentCreatedUseCase, err := provideNotificationIntentCreatedUseCase(onlineAwareDecider, deliverService)
 	if err != nil {
 		return nil, err
 	}

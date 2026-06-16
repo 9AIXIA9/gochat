@@ -33,8 +33,8 @@ type mockDecider struct {
 	mock.Mock
 }
 
-func (m *mockDecider) Decide(ctx context.Context, suggested []contract.NotificationChannel) []contract.NotificationChannel {
-	args := m.Called(ctx, suggested)
+func (m *mockDecider) Decide(ctx context.Context, recipient kernel.UserID, suggested []contract.NotificationChannel) []contract.NotificationChannel {
+	args := m.Called(ctx, recipient, suggested)
 	return args.Get(0).([]contract.NotificationChannel)
 }
 
@@ -161,7 +161,7 @@ func TestNotificationIntentCreatedUseCase_Execute_SingleChannel(t *testing.T) {
 	decided := []contract.NotificationChannel{contract.GatewayNotificationChannel}
 
 	decider := new(mockDecider)
-	decider.On("Decide", mock.Anything, suggested).Return(decided)
+	decider.On("Decide", mock.Anything, fixedRecipientID, suggested).Return(decided)
 
 	delivery := new(mockDeliveryService)
 	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
@@ -193,7 +193,7 @@ func TestNotificationIntentCreatedUseCase_Execute_MultiChannel_AllSucceed(t *tes
 	decided := []contract.NotificationChannel{contract.GatewayNotificationChannel, contract.EmailNotificationChannel}
 
 	decider := new(mockDecider)
-	decider.On("Decide", mock.Anything, suggested).Return(decided)
+	decider.On("Decide", mock.Anything, fixedRecipientID, suggested).Return(decided)
 
 	delivery := new(mockDeliveryService)
 	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
@@ -228,7 +228,7 @@ func TestNotificationIntentCreatedUseCase_Execute_PartialFailure(t *testing.T) {
 	deliveryErr := assert.AnError
 
 	decider := new(mockDecider)
-	decider.On("Decide", mock.Anything, suggested).Return(decided)
+	decider.On("Decide", mock.Anything, fixedRecipientID, suggested).Return(decided)
 
 	delivery := new(mockDeliveryService)
 	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
@@ -260,7 +260,7 @@ func TestNotificationIntentCreatedUseCase_Execute_DeciderReturnsEmpty(t *testing
 	suggested := []contract.NotificationChannel{contract.GatewayNotificationChannel}
 
 	decider := new(mockDecider)
-	decider.On("Decide", mock.Anything, suggested).Return([]contract.NotificationChannel{})
+	decider.On("Decide", mock.Anything, fixedRecipientID, suggested).Return([]contract.NotificationChannel{})
 
 	delivery := new(mockDeliveryService)
 

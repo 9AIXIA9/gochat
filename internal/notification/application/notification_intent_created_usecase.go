@@ -70,7 +70,7 @@ func (uc *notificationIntentCreatedUseCase) Execute(ctx context.Context, input *
 	}
 
 	// Notification decides which channels to actually use — the producer only suggested.
-	decidedChannels := uc.decider.Decide(ctx, input.Channels)
+	decidedChannels := uc.decider.Decide(ctx, input.RecipientID, input.Channels)
 	if len(decidedChannels) == 0 {
 		return &kernel.NoOutput{}, fmt.Errorf("notification %s: delivery decider returned no channels", input.ID)
 	}

@@ -9,9 +9,11 @@ import (
 	chatDomain "gochat/internal/chat/domain"
 	friendshipApp "gochat/internal/friendship/application"
 	friendshipDomain "gochat/internal/friendship/domain"
+	notificationOnline "gochat/internal/notification/adapter/online"
 	notificationGateway "gochat/internal/notification/adapter/gateway"
 	notificationApp "gochat/internal/notification/application"
 	notificationDecider "gochat/internal/notification/infrastructure/decider"
+	gatewayCore "gochat/internal/gateway/core"
 	profileApp "gochat/internal/profile/application"
 	profileDomain "gochat/internal/profile/domain"
 	roomshipApp "gochat/internal/roomship/application"
@@ -67,7 +69,8 @@ var UseCaseKafkaSet = wire.NewSet(
 	provideChatFriendshipCreatedUseCase,
 	provideFriendshipUserCreatedUseCase,
 	provideFriendshipFriendRequestAgreedUseCase,
-	provideNotificationPassThroughDecider,
+	provideNotificationGatewaySessionChecker,
+	provideNotificationOnlineAwareDecider,
 	provideNotificationIntentCreatedUseCase,
 )
 
@@ -461,7 +464,7 @@ func provideFriendshipFriendRequestAgreedUseCase(
 }
 
 func provideNotificationIntentCreatedUseCase(
-	decider *notificationDecider.PassThroughDecider,
+	decider *notificationDecider.OnlineAwareDecider,
 	delivery *notificationGateway.DeliverService,
 ) (notificationApp.NotificationIntentCreatedUseCase, error) {
 	return notificationApp.NewNotificationIntentCreatedUseCase(
@@ -470,6 +473,10 @@ func provideNotificationIntentCreatedUseCase(
 	)
 }
 
-func provideNotificationPassThroughDecider() *notificationDecider.PassThroughDecider {
-	return notificationDecider.NewPassThroughDecider()
+func provideNotificationOnlineAwareDecider(checker *notificationOnline.GatewaySessionChecker) *notificationDecider.OnlineAwareDecider {
+	return notificationDecider.NewOnlineAwareDecider(checker)
+}
+
+func provideNotificationGatewaySessionChecker(manager *gatewayCore.Manager) *notificationOnline.GatewaySessionChecker {
+	return notificationOnline.NewGatewaySessionChecker(manager)
 }

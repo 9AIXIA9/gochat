@@ -4,6 +4,7 @@ import (
 	"context"
 	"gochat/internal/notification/domain"
 	"gochat/internal/shared/contract"
+	"gochat/internal/shared/kernel"
 )
 
 var _ domain.DeliveryDecider = (*PassThroughDecider)(nil)
@@ -17,7 +18,7 @@ func NewPassThroughDecider() *PassThroughDecider {
 	return &PassThroughDecider{}
 }
 
-func (d *PassThroughDecider) Decide(_ context.Context, suggested []contract.NotificationChannel) []contract.NotificationChannel {
+func (d *PassThroughDecider) Decide(_ context.Context, _ kernel.UserID, suggested []contract.NotificationChannel) []contract.NotificationChannel {
 	if len(suggested) == 0 {
 		return nil
 	}

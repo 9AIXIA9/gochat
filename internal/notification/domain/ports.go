@@ -12,11 +12,16 @@ type IntentIDGenerator interface {
 	Generate() NotificationIntentID
 }
 
+// UserOnlineChecker checks whether a user currently has active WebSocket connections.
+type UserOnlineChecker interface {
+	IsOnline(ctx context.Context, userID kernel.UserID) bool
+}
+
 // DeliveryDecider decides which channels should be used for delivery
-// based on the producer's suggestion and current context (user online status, preferences, etc.).
+// based on the producer's suggestion, the recipient, and current context (user online status, preferences, etc.).
 type DeliveryDecider interface {
-	// Decide maps the producer's suggested channels to the actual channels to use.
-	Decide(ctx context.Context, suggested []contract.NotificationChannel) []contract.NotificationChannel
+	// Decide maps the producer's suggested channels to the actual channels to use for the given recipient.
+	Decide(ctx context.Context, recipient kernel.UserID, suggested []contract.NotificationChannel) []contract.NotificationChannel
 }
 
 // DeliveryService delivers a notification payload through a specific channel.
