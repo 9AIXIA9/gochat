@@ -8,8 +8,16 @@ import (
 	"gochat/internal/shared/contract"
 	myErrors "gochat/internal/shared/errors"
 	"gochat/internal/shared/kernel"
+	"gochat/pkg/retry"
 	"gochat/pkg/validate"
+	"time"
+
 	"go.uber.org/zap"
+)
+
+const (
+	defaultMaxRetries  = 3
+	defaultBaseDelay   = 100 * time.Millisecond
 )
 
 type NotificationIntentCreatedUseCase kernel.UseCase[*NotificationIntentCreatedInput, *kernel.NoOutput]
@@ -43,13 +51,29 @@ func (r *NotificationIntentCreatedInput) Validate() error {
 }
 
 type notificationIntentCreatedUseCase struct {
-	decider  domain.DeliveryDecider
-	delivery domain.DeliveryService
+	decider    domain.DeliveryDecider
+	delivery   domain.DeliveryService
+	maxRetries int
+	baseDelay  time.Duration
+}
+
+type NotificationIntentCreatedUseCaseOption func(*notificationIntentCreatedUseCase)
+
+func WithRetryConfig(maxRetries int, baseDelay time.Duration) NotificationIntentCreatedUseCaseOption {
+	return func(uc *notificationIntentCreatedUseCase) {
+		if maxRetries > 0 {
+			uc.maxRetries = maxRetries
+		}
+		if baseDelay > 0 {
+			uc.baseDelay = baseDelay
+		}
+	}
 }
 
 func NewNotificationIntentCreatedUseCase(
 	decider domain.DeliveryDecider,
 	delivery domain.DeliveryService,
+	opts ...NotificationIntentCreatedUseCaseOption,
 ) (NotificationIntentCreatedUseCase, error) {
 	if err := validate.NotNil(
 		decider,
@@ -58,10 +82,18 @@ func NewNotificationIntentCreatedUseCase(
 		return nil, err
 	}
 
-	return &notificationIntentCreatedUseCase{
-		decider:  decider,
-		delivery: delivery,
-	}, nil
+	uc := &notificationIntentCreatedUseCase{
+		decider:    decider,
+		delivery:   delivery,
+		maxRetries: defaultMaxRetries,
+		baseDelay:  defaultBaseDelay,
+	}
+
+	for _, opt := range opts {
+		opt(uc)
+	}
+
+	return uc, nil
 }
 
 func (uc *notificationIntentCreatedUseCase) Execute(ctx context.Context, input *NotificationIntentCreatedInput) (*kernel.NoOutput, error) {
@@ -84,24 +116,10 @@ func (uc *notificationIntentCreatedUseCase) Execute(ctx context.Context, input *
 
 	var lastErr error
 	for _, channel := range decidedChannels {
-		err := uc.delivery.Deliver(ctx, input.RecipientID, channel, input.RawPayload)
+		err := uc.deliverWithRetry(ctx, input, intent, channel)
 		if err != nil {
-			_ = intent.MarkFailed(channel, err)
-			zap.L().Error("notification delivery failed",
-				zap.String("notification_id", string(input.ID)),
-				zap.String("recipient_id", string(input.RecipientID)),
-				zap.String("channel", string(channel)),
-				zap.Error(err),
-			)
 			lastErr = err
-			continue
 		}
-		_ = intent.MarkDelivered(channel)
-		zap.L().Info("notification delivered",
-			zap.String("notification_id", string(input.ID)),
-			zap.String("recipient_id", string(input.RecipientID)),
-			zap.String("channel", string(channel)),
-		)
 	}
 
 	if lastErr != nil {
@@ -109,4 +127,50 @@ func (uc *notificationIntentCreatedUseCase) Execute(ctx context.Context, input *
 	}
 
 	return &kernel.NoOutput{}, nil
+}
+
+func (uc *notificationIntentCreatedUseCase) deliverWithRetry(
+	ctx context.Context,
+	input *NotificationIntentCreatedInput,
+	intent *domain.NotificationIntent,
+	channel contract.NotificationChannel,
+) error {
+	for attempt := 0; attempt <= uc.maxRetries; attempt++ {
+		err := uc.delivery.Deliver(ctx, input.RecipientID, channel, input.RawPayload)
+		if err == nil {
+			_ = intent.MarkDelivered(channel)
+			zap.L().Info("notification delivered",
+				zap.String("notification_id", string(input.ID)),
+				zap.String("recipient_id", string(input.RecipientID)),
+				zap.String("channel", string(channel)),
+				zap.Int("attempt", attempt),
+			)
+			return nil
+		}
+
+		_ = intent.MarkFailed(channel, err)
+		if attempt < uc.maxRetries {
+			zap.L().Warn("notification delivery failed, retrying",
+				zap.String("notification_id", string(input.ID)),
+				zap.String("recipient_id", string(input.RecipientID)),
+				zap.String("channel", string(channel)),
+				zap.Int("attempt", attempt),
+				zap.Int("max_retries", uc.maxRetries),
+				zap.Error(err),
+			)
+			retry.Wait(ctx, attempt, uc.baseDelay)
+			continue
+		}
+
+		zap.L().Error("notification delivery failed after all retries",
+			zap.String("notification_id", string(input.ID)),
+			zap.String("recipient_id", string(input.RecipientID)),
+			zap.String("channel", string(channel)),
+			zap.Int("attempts", attempt+1),
+			zap.Error(err),
+		)
+	}
+
+	delivery, _ := intent.Delivery(channel)
+	return fmt.Errorf("channel %q: delivery failed after %d attempts: %w", channel, delivery.Retries(), delivery.Err())
 }
