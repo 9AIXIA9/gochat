@@ -85,6 +85,49 @@ type Receipt interface {
 
 Always check receipt status. `StandardReceipt` is the concrete type.
 
+### Receipt Lifecycle (Cross-Context Design)
+
+Receipts are a **command infrastructure concern**, not owned by any single domain context or by the gateway. The lifecycle:
+
+```
+Sender (e.g. WebSocket client)
+  ↓ sends sync command via Kafka
+Command Bus (shared/command.SyncPublisher)
+  ↓ command routed to handler
+chat/port/command/send_private_message_handler.go  ← command handler
+  ↓ produces receipt (succeeded/failed)
+Kafka topic: <action>.<status>, e.g. "send_private_message.succeeded"
+  ↓ consumed by
+delivery/kafka/handler/receipt_handler.go  ← receipt handler (shared/command level)
+  ↓ delivery via injected contract.GatewayService
+gateway pushes push_command_receipt to user's WebSocket
+```
+
+Key design rules:
+
+| Aspect | Rule | Why |
+|---|---|---|
+| **Ownership** | Receipt interface is in `shared/command` | Receipts are a property of the command abstraction, not of any context |
+| **Handler location** | `internal/delivery/kafka/handler/receipt_handler.go` | It's a Kafka consumer like any other — it just happens to push via gateway |
+| **DI registration** | `providers_kafka.go` alongside all other consumers | Same reason: it consumes Kafka topics (`<action>.succeeded`, `<action>.failed`) |
+| **Gateway dependency** | Injected via `contract.GatewayService` interface | Gateway is the *delivery mechanism*, not the *owner* of receipt logic |
+| **Topic pattern** | `<action>.<status>` | Derives from command action, not from gateway context |
+| **Replaceability** | Receipt handler could deliver via email, webhook, or log | Without changing any domain or command code |
+
+**Do NOT think of receipts as belonging to the gateway context.** The receipt handler is a general-purpose Kafka consumer that just happens to use gateway push as its delivery mechanism today. If a command receipt needs to be delivered differently in the future, only the handler changes — command, event, and gateway remain untouched.
+
+This design is visible in `providers_kafka.go`:
+
+```go
+// Receipt handler registers on topics like "send_private_message.succeeded"
+receiptHandler := handler.NewReceiptGatewayHandler(gatewayService)
+r.ReceiptHandle(string(chatDomain.ActionSendPrivateMessageCommand)+"."+command.StatusSucceeded.String(), receiptHandler)
+r.ReceiptHandle(string(chatDomain.ActionSendPrivateMessageCommand)+"."+command.StatusFailed.String(), receiptHandler)
+// ... 4 total routes (2 actions × 2 statuses)
+```
+
+The handler is listed alongside other domain consumers in `provideKafkaConsumers` because they all share the same Kafka consumer lifecycle. Mistaking this for "gateway context logic that should be in providers_websocket.go" would break the separation between command infrastructure and delivery mechanism.
+
 ## Event Envelope
 
 ### Interface (`shared/event/event.go`)
@@ -211,3 +254,4 @@ All event consumers MUST be idempotent. Events may be delivered more than once (
 - ❌ Not checking receipt status for sync commands
 - ❌ Non-idempotent event handlers
 - ❌ Forgetting to add `client_message_id` header on commands
+- ❌ Mistaking receipt handlers as belonging to the gateway context — receipts are a `shared/command` abstraction, gateway is just the current delivery mechanism
