@@ -147,7 +147,7 @@ func provideKafkaConsumers(
 	roomshipMemberRequestAgreed roomshipApp.MemberRequestAgreedUseCase,
 	friendshipUserCreated friendshipApp.UserCreatedUseCase,
 	friendshipFriendRequestAgreed friendshipApp.FriendRequestAgreedUseCase,
-	notificationCreated notificationApp.NotificationCreatedUseCase,
+	notificationCreated notificationApp.NotificationIntentCreatedUseCase,
 ) (consumers []*kafkaInfra.Consumer, err error) {
 	defer func() {
 		if err == nil {
@@ -253,8 +253,8 @@ func provideKafkaConsumers(
 		return nil, err
 	}
 
-	if err = addConsumer(buildKafkaConsumer(appConfig, kafkaLimiter, redisClient, reproducer, eventRepo, "notification", string(contract.TopicNotificationCreated), func(r *kafkaInfra.Router) {
-		r.EventHandle(contract.TopicNotificationCreated, notificationEvent.NewNotificationCreatedEventHandler(notificationCreated))
+	if err = addConsumer(buildKafkaConsumer(appConfig, kafkaLimiter, redisClient, reproducer, eventRepo, "notification", string(contract.TopicNotificationIntentCreated), func(r *kafkaInfra.Router) {
+		r.EventHandle(contract.TopicNotificationIntentCreated, notificationEvent.NewNotificationIntentCreatedEventHandler(notificationCreated))
 	}, isRetriableError)); err != nil {
 		return nil, err
 	}

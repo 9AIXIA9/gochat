@@ -113,7 +113,7 @@ func TestCreateRoomMessage(t *testing.T) {
 	require.Len(t, evs, fixedRoomMemberCount)
 	for _, ev := range evs {
 		assert.Equal(t, fixedEventID, ev.ID())
-		assert.Equal(t, contract.TopicNotificationCreated, ev.Topic())
+		assert.Equal(t, contract.TopicNotificationIntentCreated, ev.Topic())
 	}
 
 	// content 为空

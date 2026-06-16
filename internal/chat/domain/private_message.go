@@ -74,9 +74,9 @@ func CreatePrivateMessage(
 		return nil, err
 	}
 
-	ev, err := contract.NewNotificationCreatedEvent(
-		message.id,
+	ev, err := contract.NewNotificationIntentCreatedEvent(
 		message.recipientID,
+		[]contract.NotificationChannel{contract.GatewayNotificationChannel},
 		rawPayload,
 		eventIDGenerator,
 	)

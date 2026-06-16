@@ -68,9 +68,9 @@ func CreateRoomMessage(
 	}
 
 	for _, recipientID := range message.recipientIDs {
-		ev, err := contract.NewNotificationCreatedEvent(
-			message.id,
+		ev, err := contract.NewNotificationIntentCreatedEvent(
 			recipientID,
+			[]contract.NotificationChannel{contract.GatewayNotificationChannel},
 			rawPayload,
 			eventIDGenerator,
 		)
