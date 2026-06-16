@@ -4,11 +4,22 @@ package domain
 import (
 	"context"
 	"encoding/json"
-	"gochat/internal/shared/command"
+	"gochat/internal/shared/contract"
 	"gochat/internal/shared/kernel"
 )
 
-// DeliveryService 抽象了通知的投递能力，通知编排层通过它把决策下发到具体渠道。
+type IntentIDGenerator interface {
+	Generate() NotificationIntentID
+}
+
+// DeliveryDecider decides which channels should be used for delivery
+// based on the producer's suggestion and current context (user online status, preferences, etc.).
+type DeliveryDecider interface {
+	// Decide maps the producer's suggested channels to the actual channels to use.
+	Decide(ctx context.Context, suggested []contract.NotificationChannel) []contract.NotificationChannel
+}
+
+// DeliveryService delivers a notification payload through a specific channel.
 type DeliveryService interface {
-	Deliver(ctx context.Context, recipient kernel.UserID, action command.Action, rawPayload json.RawMessage) error
+	Deliver(ctx context.Context, recipient kernel.UserID, channel contract.NotificationChannel, rawPayload json.RawMessage) error
 }

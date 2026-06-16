@@ -7,40 +7,45 @@ import (
 	"gochat/internal/shared/kernel"
 )
 
-const TopicNotificationCreated event.Topic = "notification.created"
+const TopicNotificationIntentCreated event.Topic = "notification_intent.created"
 
-var _ event.SpecificEvent = (*NotificationCreatedEvent)(nil)
+var _ event.SpecificEvent = (*NotificationIntentCreatedEvent)(nil)
 
-type NotificationCreatedEvent struct {
+type NotificationIntentCreatedEvent struct {
 	*event.StandardEvent
-	recipientID kernel.UserID
-	rawPayload  json.RawMessage
+	channels   []NotificationChannel
+	rawPayload json.RawMessage
 }
 
-func NewNotificationCreatedEvent(
-	messageID kernel.MessageID,
+func NewNotificationIntentCreatedEvent(
 	recipientID kernel.UserID,
+	channels []NotificationChannel,
 	rawPayload json.RawMessage,
 	generator event.IDGenerator,
-) (*NotificationCreatedEvent, error) {
-	e := &NotificationCreatedEvent{
-		recipientID: recipientID,
-		rawPayload:  rawPayload,
+) (*NotificationIntentCreatedEvent, error) {
+	e := &NotificationIntentCreatedEvent{
+		channels:   channels,
+		rawPayload: rawPayload,
 	}
 	payload, err := e.Marshal()
 	if err != nil {
 		return nil, err
 	}
-
-	e.StandardEvent = event.NewStandardEvent(kernel.ID(messageID), TopicNotificationCreated, payload, generator)
+	
+	e.StandardEvent = event.NewStandardEvent(
+		kernel.ID(recipientID),
+		TopicNotificationIntentCreated,
+		payload,
+		generator,
+	)
 	return e, nil
 }
 
-func ToNotificationCreatedEvent(ev event.Event) (*NotificationCreatedEvent, error) {
-	if ev.Topic() != TopicNotificationCreated {
+func ToNotificationIntentCreatedEvent(ev event.Event) (*NotificationIntentCreatedEvent, error) {
+	if ev.Topic() != TopicNotificationIntentCreated {
 		return nil, myErrors.ErrWrongEventTopic
 	}
-	e := &NotificationCreatedEvent{StandardEvent: event.LoadStandardEventFromEvent(ev)}
+	e := &NotificationIntentCreatedEvent{StandardEvent: event.LoadStandardEventFromEvent(ev)}
 	if len(ev.Payload()) > 0 {
 		if err := e.Unmarshal(ev.Payload()); err != nil {
 			return nil, err
@@ -49,35 +54,35 @@ func ToNotificationCreatedEvent(ev event.Event) (*NotificationCreatedEvent, erro
 	return e, nil
 }
 
-func (e *NotificationCreatedEvent) RecipientID() kernel.UserID {
-	return e.recipientID
+func (e *NotificationIntentCreatedEvent) Channels() []NotificationChannel {
+	return e.channels
 }
 
-func (e *NotificationCreatedEvent) RawPayload() []byte {
+func (e *NotificationIntentCreatedEvent) RawPayload() []byte {
 	return e.rawPayload
 }
 
-func (e *NotificationCreatedEvent) Marshal() ([]byte, error) {
+func (e *NotificationIntentCreatedEvent) Marshal() ([]byte, error) {
 	type Alias struct {
-		RecipientID kernel.UserID
-		RawPayload  json.RawMessage
+		Channels   []NotificationChannel
+		RawPayload json.RawMessage
 	}
 	return json.Marshal(&Alias{
-		RecipientID: e.recipientID,
-		RawPayload:  e.rawPayload,
+		Channels:   e.channels,
+		RawPayload: e.rawPayload,
 	})
 }
 
-func (e *NotificationCreatedEvent) Unmarshal([]byte) error {
+func (e *NotificationIntentCreatedEvent) Unmarshal([]byte) error {
 	type Alias struct {
-		RecipientID kernel.UserID
-		RawPayload  json.RawMessage
+		Channels   []NotificationChannel
+		RawPayload json.RawMessage
 	}
 	var tmp Alias
 	if err := json.Unmarshal(e.Payload(), &tmp); err != nil {
 		return err
 	}
-	e.recipientID = tmp.RecipientID
+	e.channels = tmp.Channels
 	e.rawPayload = tmp.RawPayload
 	return nil
 }

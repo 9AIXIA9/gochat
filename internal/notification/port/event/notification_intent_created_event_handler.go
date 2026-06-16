@@ -14,7 +14,8 @@ func NewNotificationIntentCreatedEventHandler(uc application.NotificationIntentC
 		func(createdEvent *contract.NotificationIntentCreatedEvent) *application.NotificationIntentCreatedInput {
 			return &application.NotificationIntentCreatedInput{
 				ID:          kernel.MessageID(createdEvent.AggregateID()),
-				RecipientID: createdEvent.RecipientID(),
+				RecipientID: kernel.UserID(createdEvent.AggregateID()),
+				Channels:    createdEvent.Channels(),
 				RawPayload:  createdEvent.RawPayload(),
 			}
 		},

@@ -1,17 +1,18 @@
 package application_test
 
 import (
+	"context"
 	"encoding/json"
 	"gochat/internal/notification/application"
-	"gochat/internal/notification/domain"
-	"gochat/internal/notification/domain/mocks"
+	"gochat/internal/shared/contract"
 	myErrors "gochat/internal/shared/errors"
 	"gochat/internal/shared/kernel"
 	"testing"
 	"time"
-	
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
 )
 
 const (
@@ -27,6 +28,26 @@ type AliasPayload struct {
 	SendAt   time.Time
 }
 
+// mockDecider implements domain.DeliveryDecider with testify/mock.
+type mockDecider struct {
+	mock.Mock
+}
+
+func (m *mockDecider) Decide(ctx context.Context, suggested []contract.NotificationChannel) []contract.NotificationChannel {
+	args := m.Called(ctx, suggested)
+	return args.Get(0).([]contract.NotificationChannel)
+}
+
+// mockDeliveryService implements domain.DeliveryService with testify/mock.
+type mockDeliveryService struct {
+	mock.Mock
+}
+
+func (m *mockDeliveryService) Deliver(ctx context.Context, recipient kernel.UserID, channel contract.NotificationChannel, rawPayload json.RawMessage) error {
+	args := m.Called(ctx, recipient, channel, rawPayload)
+	return args.Error(0)
+}
+
 func TestNotificationIntentCreatedInput_Validate(t *testing.T) {
 	fixedRawPayload, err := json.Marshal(&AliasPayload{
 		Content:  fixedContent,
@@ -34,78 +55,226 @@ func TestNotificationIntentCreatedInput_Validate(t *testing.T) {
 		SendAt:   time.Now().UTC(),
 	})
 	require.NoError(t, err)
-	
-	input := &application.NotificationIntentCreatedInput{
-		ID:          fixedMessageID,
-		RecipientID: fixedRecipientID,
-		RawPayload:  fixedRawPayload,
-	}
-	
-	err = input.Validate()
-	require.NoError(t, err)
-	
-	inputWithEmptyNotificationID := &application.NotificationIntentCreatedInput{
-		ID: "",
-	}
-	
-	err = inputWithEmptyNotificationID.Validate()
-	require.ErrorIs(t, err, myErrors.ErrEmptyInput)
-	
-	inputWithEmptyRecipientID := &application.NotificationIntentCreatedInput{
-		ID: fixedMessageID,
-	}
-	
-	err = inputWithEmptyRecipientID.Validate()
-	require.ErrorIs(t, err, myErrors.ErrEmptyInput)
+
+	singleChannel := []contract.NotificationChannel{contract.GatewayNotificationChannel}
+
+	t.Run("valid input", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID:          fixedMessageID,
+			RecipientID: fixedRecipientID,
+			Channels:    singleChannel,
+			RawPayload:  fixedRawPayload,
+		}
+		err = input.Validate()
+		assert.NoError(t, err)
+	})
+
+	t.Run("empty notification id", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID: "",
+		}
+		err = input.Validate()
+		assert.ErrorIs(t, err, myErrors.ErrEmptyInput)
+	})
+
+	t.Run("empty recipient id", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID:          fixedMessageID,
+			RecipientID: "",
+		}
+		err = input.Validate()
+		assert.ErrorIs(t, err, myErrors.ErrEmptyInput)
+	})
+
+	t.Run("empty channels", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID:          fixedMessageID,
+			RecipientID: fixedRecipientID,
+			Channels:    []contract.NotificationChannel{},
+			RawPayload:  fixedRawPayload,
+		}
+		err = input.Validate()
+		assert.ErrorIs(t, err, myErrors.ErrEmptyInput)
+	})
+
+	t.Run("invalid channel", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID:          fixedMessageID,
+			RecipientID: fixedRecipientID,
+			Channels:    []contract.NotificationChannel{"sms"},
+			RawPayload:  fixedRawPayload,
+		}
+		err = input.Validate()
+		assert.ErrorIs(t, err, myErrors.ErrInvalidFormat)
+	})
+
+	t.Run("empty raw payload", func(t *testing.T) {
+		input := &application.NotificationIntentCreatedInput{
+			ID:          fixedMessageID,
+			RecipientID: fixedRecipientID,
+			Channels:    singleChannel,
+			RawPayload:  nil,
+		}
+		err = input.Validate()
+		assert.ErrorIs(t, err, myErrors.ErrEmptyInput)
+	})
 }
 
 func TestNewNotificationIntentCreatedUseCase(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	
-	mockService := mocks.NewMockDeliveryService(ctrl)
-	
-	useCase, err := application.NewNotificationIntentCreatedUseCase(
-		mockService,
-	)
-	
-	require.NoError(t, err)
-	require.NotNil(t, useCase)
-	
-	useCaseWithNil, err := application.NewNotificationIntentCreatedUseCase(
-		nil,
-	)
-	
-	require.ErrorIs(t, err, myErrors.ErrEmptyPointer)
-	require.Nil(t, useCaseWithNil)
+	t.Run("creates use case with valid dependencies", func(t *testing.T) {
+		uc, err := application.NewNotificationIntentCreatedUseCase(
+			new(mockDecider),
+			new(mockDeliveryService),
+		)
+		require.NoError(t, err)
+		require.NotNil(t, uc)
+	})
+
+	t.Run("rejects nil decider", func(t *testing.T) {
+		uc, err := application.NewNotificationIntentCreatedUseCase(
+			nil,
+			new(mockDeliveryService),
+		)
+		require.ErrorIs(t, err, myErrors.ErrEmptyPointer)
+		require.Nil(t, uc)
+	})
+
+	t.Run("rejects nil delivery service", func(t *testing.T) {
+		uc, err := application.NewNotificationIntentCreatedUseCase(
+			new(mockDecider),
+			nil,
+		)
+		require.ErrorIs(t, err, myErrors.ErrEmptyPointer)
+		require.Nil(t, uc)
+	})
 }
 
-func TestNotificationIntentCreatedUseCase_Execute(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	
-	mockService := mocks.NewMockDeliveryService(ctrl)
-	
-	useCase, err := application.NewNotificationIntentCreatedUseCase(
-		mockService,
-	)
-	require.NoError(t, err)
-	require.NotNil(t, useCase)
-	
-	// 用户在线
+func TestNotificationIntentCreatedUseCase_Execute_SingleChannel(t *testing.T) {
 	fixedRawPayload, err := json.Marshal(&AliasPayload{
 		Content:  fixedContent,
 		SenderID: fixedSenderID,
 		SendAt:   time.Now().UTC(),
 	})
 	require.NoError(t, err)
-	
-	mockService.EXPECT().Deliver(nil, fixedRecipientID, domain.ActionPushNotification, fixedRawPayload).Return(nil)
-	
-	_, err = useCase.Execute(nil, &application.NotificationIntentCreatedInput{
+
+	suggested := []contract.NotificationChannel{contract.GatewayNotificationChannel}
+	decided := []contract.NotificationChannel{contract.GatewayNotificationChannel}
+
+	decider := new(mockDecider)
+	decider.On("Decide", mock.Anything, suggested).Return(decided)
+
+	delivery := new(mockDeliveryService)
+	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
+
+	uc, err := application.NewNotificationIntentCreatedUseCase(decider, delivery)
+	require.NoError(t, err)
+
+	_, err = uc.Execute(context.Background(), &application.NotificationIntentCreatedInput{
 		ID:          fixedMessageID,
 		RecipientID: fixedRecipientID,
+		Channels:    suggested,
 		RawPayload:  fixedRawPayload,
 	})
+	assert.NoError(t, err)
+
+	decider.AssertExpectations(t)
+	delivery.AssertExpectations(t)
+}
+
+func TestNotificationIntentCreatedUseCase_Execute_MultiChannel_AllSucceed(t *testing.T) {
+	fixedRawPayload, err := json.Marshal(&AliasPayload{
+		Content:  fixedContent,
+		SenderID: fixedSenderID,
+		SendAt:   time.Now().UTC(),
+	})
 	require.NoError(t, err)
+
+	suggested := []contract.NotificationChannel{contract.GatewayNotificationChannel, contract.EmailNotificationChannel}
+	decided := []contract.NotificationChannel{contract.GatewayNotificationChannel, contract.EmailNotificationChannel}
+
+	decider := new(mockDecider)
+	decider.On("Decide", mock.Anything, suggested).Return(decided)
+
+	delivery := new(mockDeliveryService)
+	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
+	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.EmailNotificationChannel, mock.Anything).Return(nil)
+
+	uc, err := application.NewNotificationIntentCreatedUseCase(decider, delivery)
+	require.NoError(t, err)
+
+	_, err = uc.Execute(context.Background(), &application.NotificationIntentCreatedInput{
+		ID:          fixedMessageID,
+		RecipientID: fixedRecipientID,
+		Channels:    suggested,
+		RawPayload:  fixedRawPayload,
+	})
+	assert.NoError(t, err)
+
+	decider.AssertExpectations(t)
+	delivery.AssertExpectations(t)
+}
+
+func TestNotificationIntentCreatedUseCase_Execute_PartialFailure(t *testing.T) {
+	fixedRawPayload, err := json.Marshal(&AliasPayload{
+		Content:  fixedContent,
+		SenderID: fixedSenderID,
+		SendAt:   time.Now().UTC(),
+	})
+	require.NoError(t, err)
+
+	suggested := []contract.NotificationChannel{contract.GatewayNotificationChannel, contract.EmailNotificationChannel}
+	decided := []contract.NotificationChannel{contract.GatewayNotificationChannel, contract.EmailNotificationChannel}
+
+	deliveryErr := assert.AnError
+
+	decider := new(mockDecider)
+	decider.On("Decide", mock.Anything, suggested).Return(decided)
+
+	delivery := new(mockDeliveryService)
+	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.GatewayNotificationChannel, mock.Anything).Return(nil)
+	delivery.On("Deliver", mock.Anything, fixedRecipientID, contract.EmailNotificationChannel, mock.Anything).Return(deliveryErr)
+
+	uc, err := application.NewNotificationIntentCreatedUseCase(decider, delivery)
+	require.NoError(t, err)
+
+	_, err = uc.Execute(context.Background(), &application.NotificationIntentCreatedInput{
+		ID:          fixedMessageID,
+		RecipientID: fixedRecipientID,
+		Channels:    suggested,
+		RawPayload:  fixedRawPayload,
+	})
+	assert.Error(t, err)
+
+	decider.AssertExpectations(t)
+	delivery.AssertExpectations(t)
+}
+
+func TestNotificationIntentCreatedUseCase_Execute_DeciderReturnsEmpty(t *testing.T) {
+	fixedRawPayload, err := json.Marshal(&AliasPayload{
+		Content:  fixedContent,
+		SenderID: fixedSenderID,
+		SendAt:   time.Now().UTC(),
+	})
+	require.NoError(t, err)
+
+	suggested := []contract.NotificationChannel{contract.GatewayNotificationChannel}
+
+	decider := new(mockDecider)
+	decider.On("Decide", mock.Anything, suggested).Return([]contract.NotificationChannel{})
+
+	delivery := new(mockDeliveryService)
+
+	uc, err := application.NewNotificationIntentCreatedUseCase(decider, delivery)
+	require.NoError(t, err)
+
+	_, err = uc.Execute(context.Background(), &application.NotificationIntentCreatedInput{
+		ID:          fixedMessageID,
+		RecipientID: fixedRecipientID,
+		Channels:    suggested,
+		RawPayload:  fixedRawPayload,
+	})
+	assert.Error(t, err)
+
+	decider.AssertExpectations(t)
+	delivery.AssertNotCalled(t, "Deliver", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
