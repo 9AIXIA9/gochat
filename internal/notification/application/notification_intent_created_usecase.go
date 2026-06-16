@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gochat/internal/infrastructure/metrics"
 	"gochat/internal/notification/domain"
 	"gochat/internal/shared/contract"
 	myErrors "gochat/internal/shared/errors"
@@ -135,6 +136,8 @@ func (uc *notificationIntentCreatedUseCase) deliverWithRetry(
 	intent *domain.NotificationIntent,
 	channel contract.NotificationChannel,
 ) error {
+	start := time.Now()
+
 	for attempt := 0; attempt <= uc.maxRetries; attempt++ {
 		err := uc.delivery.Deliver(ctx, input.RecipientID, channel, input.RawPayload)
 		if err == nil {
@@ -145,6 +148,8 @@ func (uc *notificationIntentCreatedUseCase) deliverWithRetry(
 				zap.String("channel", string(channel)),
 				zap.Int("attempt", attempt),
 			)
+			metrics.NotifDeliver(ctx, string(channel), "succeeded")
+			metrics.NotifDeliverDelay(ctx, string(channel), "succeeded", time.Since(start).Seconds())
 			return nil
 		}
 
@@ -169,6 +174,8 @@ func (uc *notificationIntentCreatedUseCase) deliverWithRetry(
 			zap.Int("attempts", attempt+1),
 			zap.Error(err),
 		)
+		metrics.NotifDeliver(ctx, string(channel), "failed")
+		metrics.NotifDeliverDelay(ctx, string(channel), "failed", time.Since(start).Seconds())
 	}
 
 	delivery, _ := intent.Delivery(channel)

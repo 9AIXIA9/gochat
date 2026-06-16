@@ -40,6 +40,11 @@ var (
 	outboxProcessTotal    metric.Int64Counter
 	outboxEventsTotal     metric.Int64Counter
 	outboxProcessDuration metric.Float64Histogram
+
+	notifOnce sync.Once
+
+	notifDeliverTotal metric.Int64Counter
+	notifDelay       metric.Float64Histogram
 )
 
 func initWebsocketInstruments() {
@@ -75,6 +80,12 @@ func initOutboxInstruments() {
 	outboxProcessTotal, _ = m.Int64Counter("outbox_process_total")
 	outboxEventsTotal, _ = m.Int64Counter("outbox_events_total")
 	outboxProcessDuration, _ = m.Float64Histogram("outbox_process_duration_seconds")
+}
+
+func initNotificationInstruments() {
+	m := otel.Meter("gochat.notification")
+	notifDeliverTotal, _ = m.Int64Counter("notif_deliver_total")
+	notifDelay, _ = m.Float64Histogram("notif_deliver_delay_seconds")
 }
 
 func WSHandshake(ctx context.Context, result string) {
@@ -253,6 +264,28 @@ func OutboxProcessDuration(ctx context.Context, stage string, result string, sec
 	}
 	outboxProcessDuration.Record(ctx, seconds, metric.WithAttributes(
 		attribute.String("stage", stage),
+		attribute.String("result", result),
+	))
+}
+
+func NotifDeliver(ctx context.Context, channel string, result string) {
+	notifOnce.Do(initNotificationInstruments)
+	if notifDeliverTotal == nil {
+		return
+	}
+	notifDeliverTotal.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("channel", channel),
+		attribute.String("result", result),
+	))
+}
+
+func NotifDeliverDelay(ctx context.Context, channel string, result string, seconds float64) {
+	notifOnce.Do(initNotificationInstruments)
+	if notifDelay == nil {
+		return
+	}
+	notifDelay.Record(ctx, seconds, metric.WithAttributes(
+		attribute.String("channel", channel),
 		attribute.String("result", result),
 	))
 }
